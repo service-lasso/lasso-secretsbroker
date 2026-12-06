@@ -3,7 +3,7 @@ module github.com/service-lasso/lasso-secretsbroker
 go 1.26.10
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/Microsoft/go-winio v0.6.4
 	golang.org/x/sys v0.49.0
 )
