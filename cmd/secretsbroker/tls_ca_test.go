@@ -99,7 +99,7 @@ func TestVaultTLSLeafIssuanceVerifiesAndPKCS12MatchesStoredPassword(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leafResp.PKCS12Base64 == "" || leafResp.PKCS12PasswordRef != tlsPKCS12PasswordRef {
+	if leafResp.PKCS12Base64 == "" || leafResp.PKCS12PasswordRef != tlsPKCS12SecretRef {
 		t.Fatalf("leaf PKCS12 response = %#v", leafResp)
 	}
 	if strings.Contains(leafResp.RootCAPEM, "PRIVATE KEY") || strings.Contains(leafResp.LeafKeyPEM, "root-ca-key") {
@@ -135,7 +135,7 @@ func TestVaultTLSLeafIssuanceVerifiesAndPKCS12MatchesStoredPassword(t *testing.T
 		}
 	}
 
-	password, exists, err := backend.tlsReadSecret(tlsPKCS12PasswordRef)
+	password, exists, err := backend.tlsReadSecret(tlsPKCS12SecretRef)
 	if err != nil || !exists {
 		t.Fatalf("PKCS12 password missing: exists=%v err=%v", exists, err)
 	}

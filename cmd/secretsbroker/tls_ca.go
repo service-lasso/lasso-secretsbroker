@@ -26,7 +26,7 @@ const (
 	tlsLocalCertNamespace      = "trust/tls/localcert"
 	tlsRootCAKeyRef            = "trust/tls/localcert/root-ca-key"
 	tlsRootCACertRef           = "trust/tls/localcert/root-ca-cert"
-	tlsPKCS12PasswordRef       = "trust/tls/localcert/pkcs12-password"
+	tlsPKCS12SecretRef         = "trust/tls/localcert/pkcs12-password"
 	tlsLeafCertRef             = "trust/tls/localcert/leaf-cert"
 	tlsLeafKeyRef              = "trust/tls/localcert/leaf-key"
 	tlsRootCommonName          = "Service Lasso Local Vault Root CA"
@@ -336,10 +336,10 @@ func (b *localBackend) issueTLSLeaf(req tlsLeafIssueRequest) (tlsLeafIssueRespon
 		NotAfter:          leafCert.NotAfter,
 		Domains:           append([]string{}, domains...),
 		IPs:               append([]string{}, ips...),
-		PKCS12PasswordRef: tlsPKCS12PasswordRef,
+		PKCS12PasswordRef: tlsPKCS12SecretRef,
 	}
 	if req.IncludePKCS12 {
-		password, exists, err := b.tlsReadSecret(tlsPKCS12PasswordRef)
+		password, exists, err := b.tlsReadSecret(tlsPKCS12SecretRef)
 		if err != nil {
 			return tlsLeafIssueResponse{}, err
 		}
@@ -348,8 +348,8 @@ func (b *localBackend) issueTLSLeaf(req tlsLeafIssueRequest) (tlsLeafIssueRespon
 			if err != nil {
 				return tlsLeafIssueResponse{}, err
 			}
-			updates[tlsPKCS12PasswordRef] = password
-			_ = b.audit("tls_pkcs12_password_init", tlsPKCS12PasswordRef, "ready", req.ServiceID, "")
+			updates[tlsPKCS12SecretRef] = password
+			_ = b.audit("tls_pkcs12_password_init", tlsPKCS12SecretRef, "ready", req.ServiceID, "")
 		}
 		pfx, err := pkcs12.Modern.Encode(leafKey, leafCert, []*x509.Certificate{root.Cert}, password)
 		if err != nil {
