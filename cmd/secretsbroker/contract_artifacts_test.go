@@ -119,6 +119,8 @@ func contractRoutes() []contractRoute {
 		{Method: http.MethodPost, Path: "/v1/management/secrets/sync/dry-run", Summary: "Preview secret synchronisation", Auth: true, Request: syncDryRunRequest{}, Response: syncDryRunResponse{}},
 		managedAction("/v1/management/secrets/policy/preview", "Preview a managed secret policy change"),
 		managedAction("/v1/management/secrets/policy/apply", "Apply a managed secret policy change"),
+		{Method: http.MethodGet, Path: "/v1/trust/tls/root-ca", Summary: "Read the local vault TLS root CA certificate", Auth: true, Response: tlsRootCAResponse{}},
+		{Method: http.MethodPost, Path: "/v1/trust/tls/issue-leaf", Summary: "Issue a short-lived local TLS leaf certificate", Auth: true, Request: tlsLeafIssueRequest{}, Response: tlsLeafIssueResponse{}},
 	}
 }
 

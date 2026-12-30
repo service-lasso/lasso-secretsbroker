@@ -4949,6 +4949,133 @@
         ],
         "type": "object"
       },
+      "tlsLeafIssueRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "include_client_auth": {
+            "type": "boolean"
+          },
+          "include_pkcs12": {
+            "type": "boolean"
+          },
+          "ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service_id": {
+            "type": "string"
+          },
+          "validity_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "domains",
+          "include_client_auth",
+          "include_pkcs12",
+          "ips",
+          "service_id",
+          "validity_days"
+        ],
+        "type": "object"
+      },
+      "tlsLeafIssueResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "leaf_cert_pem": {
+            "type": "string"
+          },
+          "leaf_key_pem": {
+            "type": "string"
+          },
+          "not_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "not_before": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pkcs12_base64": {
+            "type": "string"
+          },
+          "pkcs12_password_ref": {
+            "type": "string"
+          },
+          "root_ca_pem": {
+            "type": "string"
+          },
+          "serial_number": {
+            "type": "string"
+          },
+          "sha256_fingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domains",
+          "ips",
+          "leaf_cert_pem",
+          "leaf_key_pem",
+          "not_after",
+          "not_before",
+          "pkcs12_password_ref",
+          "root_ca_pem",
+          "serial_number",
+          "sha256_fingerprint"
+        ],
+        "type": "object"
+      },
+      "tlsRootCAResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "not_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "not_before": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "root_ca_pem": {
+            "type": "string"
+          },
+          "sha256_fingerprint": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "not_after",
+          "not_before",
+          "root_ca_pem",
+          "sha256_fingerprint",
+          "subject"
+        ],
+        "type": "object"
+      },
       "wrapperStatusDetail": {
         "additionalProperties": true,
         "properties": {
@@ -9790,6 +9917,138 @@
           "limitationCode": "configured_exporter_only",
           "reasonCode": "implemented_executable",
           "nextAction": "satisfy_runtime_preconditions"
+        }
+      }
+    },
+    "/v1/trust/tls/issue-leaf": {
+      "post": {
+        "operationId": "postv1_trust_tls_issue_leaf",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/tlsLeafIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/tlsLeafIssueResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/tlsLeafIssueResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "Issue a short-lived local TLS leaf certificate",
+        "x-capability": {
+          "operationId": "postv1_trust_tls_issue_leaf",
+          "method": "POST",
+          "path": "/v1/trust/tls/issue-leaf",
+          "maturity": "validated",
+          "classification": "mutation",
+          "authenticationRequired": true,
+          "policyRequired": true,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "local_leaf_issuance_and_pkcs12",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
+        }
+      }
+    },
+    "/v1/trust/tls/root-ca": {
+      "get": {
+        "operationId": "getv1_trust_tls_root_ca",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/tlsRootCAResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/tlsRootCAResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "Read the local vault TLS root CA certificate",
+        "x-capability": {
+          "operationId": "getv1_trust_tls_root_ca",
+          "method": "GET",
+          "path": "/v1/trust/tls/root-ca",
+          "maturity": "validated",
+          "classification": "read",
+          "authenticationRequired": true,
+          "policyRequired": false,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "root_ca_certificate_only",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
         }
       }
     },

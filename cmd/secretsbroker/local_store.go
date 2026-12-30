@@ -23,6 +23,8 @@ import (
 const (
 	localStoreVersion            = 1
 	localStoreSource             = "local"
+	localStoreAADPrefix          = "secretsbroker:local:v2:"
+	localStoreIntegrityDomain    = "service-lasso:local-store:integrity:v2:"
 	maxSecretBearingRequestBytes = 1 << 20
 	maxLocalStoreBytes           = 256 << 20
 )
@@ -39,6 +41,9 @@ var (
 	errSourceAuthRequired = errors.New("source authentication required")
 	errBackendDegraded    = errors.New("backend degraded")
 	errRotationConflict   = errors.New("rotation version conflict")
+	errIntegrityViolation = errors.New("secret integrity verification failed")
+	errRollbackDetected   = errors.New("secret revision rollback detected")
+	errAccessDenied       = errors.New("access denied: vault-internal CA private key")
 )
 
 type localBackend struct {
@@ -75,6 +80,7 @@ type localBackend struct {
 	storeMutationMu          sync.Mutex
 	lifecycleMu              sync.Mutex
 	managementMu             sync.Mutex
+	tlsCAMu                  sync.Mutex
 }
 
 func (b *localBackend) launchLeaseSigningKey(apiToken string) string {
@@ -98,6 +104,7 @@ type localStoreFile struct {
 	UpdatedAt     time.Time                             `json:"updatedAt"`
 	Secrets       map[string]secretEntry                `json:"secrets"`
 	Tombstones    map[string]localSecretTombstone       `json:"tombstones,omitempty"`
+	Revisions     map[string]uint64                     `json:"revisions,omitempty"`
 	Rotations     map[string]rotationLedger             `json:"rotations,omitempty"`
 	Migrations    map[string]providerMigrationOperation `json:"migrations,omitempty"`
 	Campaigns     map[string]bulkCampaignResponse       `json:"campaigns,omitempty"`
@@ -120,10 +127,12 @@ type lifecycleOperationReceipt struct {
 }
 
 type secretEntry struct {
-	Ref      string         `json:"ref"`
-	Metadata SecretMetadata `json:"metadata"`
-	Payload  secretPayload  `json:"payload"`
-	KV       *kvSecretState `json:"kv,omitempty"`
+	Ref       string         `json:"ref"`
+	Revision  uint64         `json:"revision,omitempty"`
+	Integrity string         `json:"integrity,omitempty"`
+	Metadata  SecretMetadata `json:"metadata"`
+	Payload   secretPayload  `json:"payload"`
+	KV        *kvSecretState `json:"kv,omitempty"`
 }
 
 type SecretMetadata struct {
@@ -137,6 +146,7 @@ type secretPayload struct {
 	Alg        string `json:"alg"`
 	KeyID      string `json:"keyId"`
 	KeyVersion string `json:"keyVersion"`
+	AAD        string `json:"aad,omitempty"`
 	Nonce      string `json:"nonce"`
 	Ciphertext string `json:"ciphertext"`
 }
@@ -368,11 +378,16 @@ func (b *localBackend) writeSecret(req writeSecretRequest) (writeSecretResponse,
 	if existing, ok := store.Secrets[ref]; ok {
 		metadata.CreatedAt = existing.Metadata.CreatedAt
 	}
-	payload, err := b.encrypt(req.Value)
+	if existing, ok := store.Secrets[ref]; ok {
+		if err := b.verifySecretEntry(ref, existing, store, true); err != nil {
+			return writeSecretResponse{}, err
+		}
+	}
+	entry, err := b.sealNewEntry(&store, ref, metadata, req.Value)
 	if err != nil {
 		return writeSecretResponse{}, err
 	}
-	store.Secrets[ref] = secretEntry{Ref: ref, Metadata: metadata, Payload: payload}
+	store.Secrets[ref] = entry
 	store.UpdatedAt = now
 	if err := b.saveStore(store); err != nil {
 		return writeSecretResponse{}, err
@@ -885,6 +900,15 @@ func (b *localBackend) resolve(req resolveRequest) resolveResponse {
 	for _, rawRef := range req.Refs {
 		ref := strings.TrimSpace(rawRef)
 		result := resolveResult{Ref: ref}
+		if isProtectedCAKeyRef(ref) {
+			result.Outcome = "policy_denied"
+			result.Message = "Access denied: vault-internal TLS CA private key is not externally readable."
+			result.ReasonCode = "access_denied"
+			result.NextAction = "use_tls_ca_endpoints"
+			_ = b.audit("resolve", ref, "access_denied", req.ServiceID, req.RequestID)
+			results = append(results, result)
+			continue
+		}
 		switch {
 		case !validSecretRef(ref):
 			result.Outcome = "invalid_ref"
@@ -911,7 +935,7 @@ func (b *localBackend) resolve(req resolveRequest) resolveResponse {
 			fromSource := sourceResult.Found
 			if !fromSource {
 				if entry, ok := store.Secrets[ref]; ok {
-					if value, err := b.decrypt(entry.Payload); err != nil {
+					if value, err := b.decryptEntry(ref, entry, store); err != nil {
 						result.Outcome = "degraded"
 						result.Message = "Secret payload could not be decrypted."
 					} else {
@@ -946,7 +970,7 @@ func (b *localBackend) resolve(req resolveRequest) resolveResponse {
 
 func (b *localBackend) loadStore() (localStoreFile, error) {
 	now := b.now()
-	store := localStoreFile{Version: localStoreVersion, ServiceID: serviceID, CreatedAt: now, UpdatedAt: now, Secrets: map[string]secretEntry{}, Tombstones: map[string]localSecretTombstone{}, Rotations: map[string]rotationLedger{}, Migrations: map[string]providerMigrationOperation{}, Campaigns: map[string]bulkCampaignResponse{}, ManagementOps: map[string]managedCreateReceipt{}}
+	store := localStoreFile{Version: localStoreVersion, ServiceID: serviceID, CreatedAt: now, UpdatedAt: now, Secrets: map[string]secretEntry{}, Tombstones: map[string]localSecretTombstone{}, Revisions: map[string]uint64{}, Rotations: map[string]rotationLedger{}, Migrations: map[string]providerMigrationOperation{}, Campaigns: map[string]bulkCampaignResponse{}, ManagementOps: map[string]managedCreateReceipt{}}
 	file, err := openValidatedRegularFile(b.storePath, maxLocalStoreBytes, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return store, nil
@@ -970,6 +994,9 @@ func (b *localBackend) loadStore() (localStoreFile, error) {
 	}
 	if store.Tombstones == nil {
 		store.Tombstones = map[string]localSecretTombstone{}
+	}
+	if store.Revisions == nil {
+		store.Revisions = map[string]uint64{}
 	}
 	if store.Rotations == nil {
 		store.Rotations = map[string]rotationLedger{}
@@ -1133,7 +1160,15 @@ func (b *localBackend) encrypt(value string) (secretPayload, error) {
 	return encryptWithMasterKey(b.masterKey, value)
 }
 
+func secretAADForRef(ref string) string {
+	return localStoreAADPrefix + strings.Trim(strings.TrimSpace(ref), "/")
+}
+
 func encryptWithMasterKey(masterKey, value string) (secretPayload, error) {
+	return encryptWithMasterKeyAAD(masterKey, value, "")
+}
+
+func encryptWithMasterKeyAAD(masterKey, value, aad string) (secretPayload, error) {
 	key := sha256.Sum256([]byte(masterKey))
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
@@ -1147,11 +1182,23 @@ func encryptWithMasterKey(masterKey, value string) (secretPayload, error) {
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return secretPayload{}, err
 	}
-	ciphertext := gcm.Seal(nil, nonce, []byte(value), nil)
-	return secretPayload{Alg: "AES-256-GCM", KeyID: masterKeyID(masterKey), KeyVersion: masterKeyVersion, Nonce: base64.StdEncoding.EncodeToString(nonce), Ciphertext: base64.StdEncoding.EncodeToString(ciphertext)}, nil
+	var additional []byte
+	if aad != "" {
+		additional = []byte(aad)
+	}
+	ciphertext := gcm.Seal(nil, nonce, []byte(value), additional)
+	return secretPayload{Alg: "AES-256-GCM", KeyID: masterKeyID(masterKey), KeyVersion: masterKeyVersion, AAD: aad, Nonce: base64.StdEncoding.EncodeToString(nonce), Ciphertext: base64.StdEncoding.EncodeToString(ciphertext)}, nil
 }
 
 func (b *localBackend) decrypt(payload secretPayload) (string, error) {
+	var aad []byte
+	if payload.AAD != "" {
+		aad = []byte(payload.AAD)
+	}
+	return decryptPayloadWithMasterKey(b.masterKey, payload, aad)
+}
+
+func decryptPayloadWithMasterKey(masterKey string, payload secretPayload, aad []byte) (string, error) {
 	if payload.Alg != "AES-256-GCM" {
 		return "", fmt.Errorf("unsupported payload algorithm %q", payload.Alg)
 	}
@@ -1163,7 +1210,8 @@ func (b *localBackend) decrypt(payload secretPayload) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(b.key())
+	sum := sha256.Sum256([]byte(masterKey))
+	block, err := aes.NewCipher(sum[:])
 	if err != nil {
 		return "", err
 	}
@@ -1174,11 +1222,184 @@ func (b *localBackend) decrypt(payload secretPayload) (string, error) {
 	if len(nonce) != gcm.NonceSize() {
 		return "", errors.New("invalid encrypted payload nonce size")
 	}
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return "", err
 	}
 	return string(plaintext), nil
+}
+
+type entryIntegrityInput struct {
+	Ref        string `json:"ref"`
+	Revision   uint64 `json:"revision"`
+	Version    string `json:"version"`
+	Nonce      string `json:"nonce"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+func integrityKeyForMasterKey(masterKey string) []byte {
+	sum := sha256.Sum256([]byte(localStoreIntegrityDomain + masterKey))
+	return sum[:]
+}
+
+func integrityTagFor(masterKey, ref string, entry secretEntry) string {
+	input, _ := json.Marshal(entryIntegrityInput{Ref: strings.Trim(strings.TrimSpace(ref), "/"), Revision: entry.Revision, Version: entry.Metadata.Version, Nonce: entry.Payload.Nonce, Ciphertext: entry.Payload.Ciphertext})
+	mac := hmac.New(sha256.New, integrityKeyForMasterKey(masterKey))
+	_, _ = mac.Write(input)
+	return "hmac-sha256:" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (b *localBackend) nextRevision(store *localStoreFile, ref string) uint64 {
+	var highest uint64
+	if store != nil && store.Revisions != nil {
+		highest = store.Revisions[ref]
+	}
+	if store != nil {
+		if existing, ok := store.Secrets[ref]; ok && existing.Revision > highest {
+			highest = existing.Revision
+		}
+		if tombstone, ok := store.Tombstones[ref]; ok && tombstone.Entry.Revision > highest {
+			highest = tombstone.Entry.Revision
+		}
+	}
+	return highest + 1
+}
+
+func (b *localBackend) recordHighestRevision(store *localStoreFile, ref string, revision uint64) {
+	if store.Revisions == nil {
+		store.Revisions = map[string]uint64{}
+	}
+	if revision > store.Revisions[ref] {
+		store.Revisions[ref] = revision
+	}
+}
+
+func (b *localBackend) sealNewEntry(store *localStoreFile, ref string, metadata SecretMetadata, value string) (secretEntry, error) {
+	ref = strings.Trim(strings.TrimSpace(ref), "/")
+	payload, err := encryptWithMasterKeyAAD(b.masterKey, value, secretAADForRef(ref))
+	if err != nil {
+		return secretEntry{}, err
+	}
+	entry := secretEntry{Ref: ref, Metadata: metadata, Payload: payload}
+	return b.sealEntryWithPayload(store, ref, entry)
+}
+
+func (b *localBackend) sealEntryWithPayload(store *localStoreFile, ref string, entry secretEntry) (secretEntry, error) {
+	ref = strings.Trim(strings.TrimSpace(ref), "/")
+	expectedAAD := secretAADForRef(ref)
+	if entry.Payload.AAD != expectedAAD {
+		if entry.Payload.AAD != "" {
+			return secretEntry{}, errIntegrityViolation
+		}
+		value, err := b.decrypt(entry.Payload)
+		if err != nil {
+			return secretEntry{}, fmt.Errorf("%w: %v", errIntegrityViolation, err)
+		}
+		payload, err := encryptWithMasterKeyAAD(b.masterKey, value, expectedAAD)
+		if err != nil {
+			return secretEntry{}, err
+		}
+		entry.Payload = payload
+	}
+	entry.Ref = ref
+	entry.Revision = b.nextRevision(store, ref)
+	entry.Integrity = integrityTagFor(b.masterKey, ref, entry)
+	b.recordHighestRevision(store, ref, entry.Revision)
+	return entry, nil
+}
+
+func (b *localBackend) verifySecretEntry(ref string, entry secretEntry, store localStoreFile, checkRollback bool) error {
+	ref = strings.Trim(strings.TrimSpace(ref), "/")
+	if checkRollback && store.Revisions != nil {
+		if highest := store.Revisions[ref]; highest > 0 && entry.Revision < highest {
+			return errRollbackDetected
+		}
+	}
+	legacy := entry.Revision == 0 && entry.Integrity == "" && entry.Payload.AAD == ""
+	if legacy {
+		return nil
+	}
+	if entry.Revision == 0 || entry.Integrity == "" || entry.Payload.AAD != secretAADForRef(ref) {
+		return errIntegrityViolation
+	}
+	if entry.Ref != "" && entry.Ref != ref {
+		return errIntegrityViolation
+	}
+	want := integrityTagFor(b.masterKey, ref, entry)
+	if !constantTimeTokenEqual(entry.Integrity, want) {
+		return errIntegrityViolation
+	}
+	return nil
+}
+
+func (b *localBackend) verifyStoreEntries(store *localStoreFile) error {
+	for ref, entry := range store.Secrets {
+		if err := b.verifySecretEntry(ref, entry, *store, true); err != nil {
+			return err
+		}
+	}
+	for ref, tombstone := range store.Tombstones {
+		if tombstone.Entry.Ref == "" && tombstone.Entry.Revision == 0 && tombstone.Entry.Integrity == "" && tombstone.Entry.Payload.Ciphertext == "" {
+			continue
+		}
+		if err := b.verifySecretEntry(ref, tombstone.Entry, *store, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *localBackend) decryptPayloadForRef(ref string, payload secretPayload) (string, error) {
+	if isProtectedCAKeyRef(ref) {
+		return "", errAccessDenied
+	}
+	if payload.AAD != "" && payload.AAD != secretAADForRef(ref) {
+		return "", errIntegrityViolation
+	}
+	var aad []byte
+	if payload.AAD != "" {
+		aad = []byte(payload.AAD)
+	}
+	value, err := decryptPayloadWithMasterKey(b.masterKey, payload, aad)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errIntegrityViolation, err)
+	}
+	return value, nil
+}
+
+func (b *localBackend) decryptEntry(ref string, entry secretEntry, store localStoreFile) (string, error) {
+	if isProtectedCAKeyRef(ref) {
+		return "", errAccessDenied
+	}
+	return b.decryptEntryInternal(ref, entry, store)
+}
+
+func (b *localBackend) decryptEntryInternal(ref string, entry secretEntry, store localStoreFile) (string, error) {
+	if err := b.verifySecretEntry(ref, entry, store, true); err != nil {
+		return "", err
+	}
+	if entry.Payload.AAD != "" && entry.Payload.AAD != secretAADForRef(ref) {
+		return "", errIntegrityViolation
+	}
+	if isProtectedCAKeyRef(ref) {
+		return b.decryptPayloadWithRefBypass(ref, entry.Payload)
+	}
+	return b.decryptPayloadForRef(ref, entry.Payload)
+}
+
+func (b *localBackend) decryptPayloadWithRefBypass(ref string, payload secretPayload) (string, error) {
+	if payload.AAD != "" && payload.AAD != secretAADForRef(ref) {
+		return "", errIntegrityViolation
+	}
+	var aad []byte
+	if payload.AAD != "" {
+		aad = []byte(payload.AAD)
+	}
+	value, err := decryptPayloadWithMasterKey(b.masterKey, payload, aad)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errIntegrityViolation, err)
+	}
+	return value, nil
 }
 
 func (b *localBackend) key() []byte {
@@ -1215,6 +1436,10 @@ func registerLocalStoreHandlers(mux *http.ServeMux, backend *localBackend, secur
 			writeAPIError(w, http.StatusBadRequest, "invalid_ref", "Secret ref is invalid.", "invalid_ref", "")
 		case errors.Is(err, errLocked):
 			writeAPIError(w, http.StatusServiceUnavailable, "locked", "Secrets Broker local store is locked.", "locked", "unlock_broker")
+		case errors.Is(err, errRollbackDetected):
+			writeAPIError(w, http.StatusConflict, "rollback_detected", "Secret revision rollback was detected and rejected.", "verification_failed", "inspect_store_integrity")
+		case errors.Is(err, errIntegrityViolation):
+			writeAPIError(w, http.StatusConflict, "integrity_violation", "Secret integrity verification failed.", "verification_failed", "inspect_store_integrity")
 		default:
 			writeAPIError(w, http.StatusInternalServerError, "store_error", "Local store write failed.", "degraded", "inspect_sources")
 		}
@@ -1271,6 +1496,13 @@ func registerLocalStoreHandlers(mux *http.ServeMux, backend *localBackend, secur
 		if err := decodeSecretBearingJSON(w, r, &req); err != nil {
 			writeDecodeError(w, err)
 			return
+		}
+		for _, ref := range req.Refs {
+			if isProtectedCAKeyRef(ref) {
+				_ = backend.audit("resolve", strings.TrimSpace(ref), "access_denied", req.ServiceID, req.RequestID)
+				writeAPIError(w, http.StatusForbidden, "access_denied", "Access denied: vault-internal TLS CA private key is not externally readable.", "policy_denied", "use_tls_ca_endpoints")
+				return
+			}
 		}
 		peer := transportPeerIdentityFromContext(r.Context())
 		if err := backend.authorizeResolveLaunchLease(&req, backend.launchLeaseSigningKey(security.token), peer); err != nil {

@@ -159,10 +159,13 @@ func (b *localBackend) listManagedSecrets(query string, valueSearch bool) (manag
 	}
 	records := make([]managedSecretRecord, 0, len(store.Secrets)+len(store.Tombstones)+configuredSourceRefCount(b.sources))
 	for ref, entry := range store.Secrets {
+		if isProtectedCAKeyRef(ref) {
+			continue
+		}
 		record := managedRecordFromLocalEntry(ref, entry)
 		matches := managedRecordMatches(record, query)
 		if valueSearch {
-			matches = b.localValueMatches(entry, query)
+			matches = b.localValueMatches(ref, entry, store, query)
 		}
 		if matches {
 			records = append(records, record)
@@ -181,6 +184,9 @@ func (b *localBackend) listManagedSecrets(query string, valueSearch bool) (manag
 	}
 	for _, source := range b.sources.enabledSources() {
 		for ref := range source.Refs {
+			if isProtectedCAKeyRef(ref) {
+				continue
+			}
 			if _, ok := store.Secrets[ref]; ok {
 				continue
 			}
@@ -215,6 +221,9 @@ func (b *localBackend) listProvisioningStatus(query, refFilter string) (provisio
 	}
 	seen := map[string]bool{}
 	for ref, entry := range store.Secrets {
+		if isProtectedCAKeyRef(ref) {
+			continue
+		}
 		record := provisioningRecordFromLocalEntry(ref, entry)
 		seen[ref] = true
 		if provisioningRecordMatches(record, query, refFilter) {
@@ -223,6 +232,9 @@ func (b *localBackend) listProvisioningStatus(query, refFilter string) (provisio
 	}
 	for _, source := range b.sources.enabledSources() {
 		for ref := range source.Refs {
+			if isProtectedCAKeyRef(ref) {
+				continue
+			}
 			if seen[ref] {
 				continue
 			}
@@ -527,12 +539,12 @@ func sourceSupportsValueSearch(kind string) bool {
 	return ok && adapterHasCapability(contract, AdapterCapabilityValueSearch)
 }
 
-func (b *localBackend) localValueMatches(entry secretEntry, query string) bool {
+func (b *localBackend) localValueMatches(ref string, entry secretEntry, store localStoreFile, query string) bool {
 	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
+	if query == "" || isProtectedCAKeyRef(ref) {
 		return false
 	}
-	value, err := b.decrypt(entry.Payload)
+	value, err := b.decryptEntry(ref, entry, store)
 	if err != nil {
 		return false
 	}
@@ -749,6 +761,13 @@ func (b *localBackend) revealManagedSecret(req managedSecretActionRequest) (mana
 	if b.managementLockoutActive(req, "reveal", &res) {
 		return res, errLockoutActive
 	}
+	if isProtectedCAKeyRef(req.Ref) {
+		res.Outcome = "policy_denied"
+		res.NextAction = "use_tls_ca_endpoints"
+		res.AuditStatus = "audit_recorded"
+		_ = b.audit("management_reveal", strings.TrimSpace(req.Ref), "access_denied", req.ServiceID, req.RequestID)
+		return res, errAccessDenied
+	}
 	if err := validateManagedAction(req, true); err != nil {
 		res.Outcome = outcomeForError(err)
 		res.NextAction = nextActionForManagedOutcome(res.Outcome)
@@ -923,6 +942,10 @@ func (b *localBackend) managedRecord(ref string) (managedSecretRecord, error) {
 	if err != nil {
 		return managedSecretRecord{}, errBackendDegraded
 	}
+	if isProtectedCAKeyRef(ref) {
+		_ = b.audit("management_record", ref, "access_denied", "", "")
+		return managedSecretRecord{}, errAccessDenied
+	}
 	if entry, ok := store.Secrets[ref]; ok {
 		return managedRecordFromLocalEntry(ref, entry), nil
 	}
@@ -1016,7 +1039,7 @@ func outcomeForError(err error) string {
 		return "locked"
 	case errors.Is(err, errMissingRef):
 		return "missing_ref"
-	case errors.Is(err, errPolicyDenied):
+	case errors.Is(err, errPolicyDenied), errors.Is(err, errAccessDenied), errors.Is(err, errIntegrityViolation), errors.Is(err, errRollbackDetected):
 		return "policy_denied"
 	case errors.Is(err, errSourceAuthRequired):
 		return "source_auth_required"
@@ -1058,6 +1081,8 @@ func nextActionForManagedOutcome(outcome string) string {
 		return "fix_ref"
 	case "policy_denied":
 		return "review_policy_and_reason"
+	case "access_denied":
+		return "use_tls_ca_endpoints"
 	case "conflict":
 		return "refresh_current_version_and_retry"
 	case "source_auth_required":
@@ -1216,13 +1241,20 @@ func registerManagedAction(mux *http.ServeMux, security localAPISecurity, path s
 
 func writeManagementError(w http.ResponseWriter, err error, outcome, message string) {
 	status := http.StatusServiceUnavailable
-	if errors.Is(err, errInvalidRef) {
+	switch {
+	case errors.Is(err, errInvalidRef):
 		status = http.StatusBadRequest
+	case errors.Is(err, errAccessDenied), errors.Is(err, errPolicyDenied):
+		status = http.StatusForbidden
 	}
 	writeAPIError(w, status, outcomeForError(err), message, outcome, nextActionForManagedOutcome(outcome))
 }
 
 func writeManagementActionError(w http.ResponseWriter, err error, res managedSecretActionResponse) {
+	if errors.Is(err, errAccessDenied) {
+		writeAPIError(w, http.StatusForbidden, "access_denied", "Access denied: vault-internal TLS CA private key is not externally readable.", "policy_denied", "use_tls_ca_endpoints")
+		return
+	}
 	status := http.StatusServiceUnavailable
 	switch {
 	case errors.Is(err, errInvalidRef):

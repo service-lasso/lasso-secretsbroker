@@ -42,10 +42,6 @@ func (e *localStoreMigrationExecutor) Write(req providerMigrationWriteRequest) p
 	if store.KeyVersion == "" {
 		store.KeyVersion = masterKeyVersion
 	}
-	payload, err := e.backend.encrypt(req.Value)
-	if err != nil {
-		return providerMigrationExecutorResult{Outcome: "degraded"}
-	}
 	metadata := SecretMetadata{
 		SourceID:  localStoreSource,
 		Version:   now.Format(time.RFC3339Nano),
@@ -53,9 +49,16 @@ func (e *localStoreMigrationExecutor) Write(req providerMigrationWriteRequest) p
 		UpdatedAt: now,
 	}
 	if existing, ok := store.Secrets[ref]; ok {
+		if err := e.backend.verifySecretEntry(ref, existing, store, true); err != nil {
+			return providerMigrationExecutorResult{Outcome: "degraded"}
+		}
 		metadata.CreatedAt = existing.Metadata.CreatedAt
 	}
-	store.Secrets[ref] = secretEntry{Ref: ref, Metadata: metadata, Payload: payload}
+	entry, err := e.backend.sealNewEntry(&store, ref, metadata, req.Value)
+	if err != nil {
+		return providerMigrationExecutorResult{Outcome: "degraded"}
+	}
+	store.Secrets[ref] = entry
 	store.UpdatedAt = now
 	if err := e.backend.saveStore(store); err != nil {
 		return providerMigrationExecutorResult{Outcome: "degraded"}
@@ -71,11 +74,16 @@ func (e *localStoreMigrationExecutor) Verify(req providerMigrationVerifyRequest)
 	if err != nil {
 		return providerMigrationExecutorResult{Outcome: "degraded"}
 	}
-	entry, ok := store.Secrets[strings.TrimSpace(req.Ref)]
+	ref := strings.TrimSpace(req.Ref)
+	if isProtectedCAKeyRef(ref) {
+		_ = e.backend.audit("provider_migration_verify", ref, "access_denied", "", "")
+		return providerMigrationExecutorResult{Outcome: "verification_failed"}
+	}
+	entry, ok := store.Secrets[ref]
 	if !ok {
 		return providerMigrationExecutorResult{Outcome: "verification_failed"}
 	}
-	value, err := e.backend.decrypt(entry.Payload)
+	value, err := e.backend.decryptEntry(ref, entry, store)
 	if err != nil {
 		return providerMigrationExecutorResult{Outcome: "degraded"}
 	}

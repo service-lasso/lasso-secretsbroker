@@ -404,6 +404,10 @@ func (b *localBackend) readLocalKVData(path string, version int) (kvDataResponse
 	if b.locked() {
 		return kvDataResponse{}, errLocked
 	}
+	if isProtectedCAKeyRef(path) {
+		_ = b.audit("kv-read", path, "access_denied", "", "")
+		return kvDataResponse{}, errAccessDenied
+	}
 	store, err := b.loadStore()
 	if err != nil {
 		return kvDataResponse{}, err
@@ -411,6 +415,9 @@ func (b *localBackend) readLocalKVData(path string, version int) (kvDataResponse
 	entry, ok := store.Secrets[path]
 	if !ok {
 		return kvDataResponse{}, errKVNotFound
+	}
+	if err := b.verifySecretEntry(path, entry, store, true); err != nil {
+		return kvDataResponse{}, err
 	}
 	record, data, err := b.localKVVersion(entry, version)
 	if err != nil {
@@ -426,6 +433,10 @@ func (b *localBackend) readLocalKVMetadata(path string) (kvMetadataResponse, err
 	if b.locked() {
 		return kvMetadataResponse{}, errLocked
 	}
+	if isProtectedCAKeyRef(path) {
+		_ = b.audit("kv-metadata", path, "access_denied", "", "")
+		return kvMetadataResponse{}, errAccessDenied
+	}
 	store, err := b.loadStore()
 	if err != nil {
 		return kvMetadataResponse{}, err
@@ -433,6 +444,9 @@ func (b *localBackend) readLocalKVMetadata(path string) (kvMetadataResponse, err
 	entry, ok := store.Secrets[path]
 	if !ok {
 		return kvMetadataResponse{}, errKVNotFound
+	}
+	if err := b.verifySecretEntry(path, entry, store, true); err != nil {
+		return kvMetadataResponse{}, err
 	}
 	state := localKVState(entry)
 	versions := map[string]kvListedVersion{}
@@ -468,6 +482,9 @@ func (b *localBackend) listLocalKVKeys(prefix string) ([]string, error) {
 	}
 	refs := make([]string, 0, len(store.Secrets))
 	for ref := range store.Secrets {
+		if isProtectedCAKeyRef(ref) {
+			continue
+		}
 		refs = append(refs, ref)
 	}
 	return kvChildKeys(refs, prefix), nil
@@ -493,6 +510,9 @@ func (b *localBackend) writeLocalKVData(path string, data map[string]string, cas
 		if !exists {
 			return kvVersionMetadata{}, errKVNotFound
 		}
+		if err := b.verifySecretEntry(path, existing, store, true); err != nil {
+			return kvVersionMetadata{}, err
+		}
 		current, currentData, err := b.localKVVersion(existing, 0)
 		if err != nil {
 			return kvVersionMetadata{}, err
@@ -513,7 +533,7 @@ func (b *localBackend) writeLocalKVData(path string, data map[string]string, cas
 	if err != nil {
 		return kvVersionMetadata{}, errInvalidRef
 	}
-	payload, err := b.encrypt(plaintext)
+	payload, err := encryptWithMasterKeyAAD(b.masterKey, plaintext, secretAADForRef(path))
 	if err != nil {
 		return kvVersionMetadata{}, err
 	}
@@ -521,11 +541,20 @@ func (b *localBackend) writeLocalKVData(path string, data map[string]string, cas
 	if err != nil {
 		return kvVersionMetadata{}, err
 	}
+	if exists {
+		if err := b.verifySecretEntry(path, existing, store, true); err != nil {
+			return kvVersionMetadata{}, err
+		}
+	}
 	metadata := SecretMetadata{SourceID: localStoreSource, Version: now.Format(time.RFC3339Nano), CreatedAt: now, UpdatedAt: now}
 	if exists {
 		metadata.CreatedAt = existing.Metadata.CreatedAt
 	}
-	store.Secrets[path] = secretEntry{Ref: path, Metadata: metadata, Payload: payload, KV: kv}
+	entry, err := b.sealEntryWithPayload(&store, path, secretEntry{Ref: path, Metadata: metadata, Payload: payload, KV: kv})
+	if err != nil {
+		return kvVersionMetadata{}, err
+	}
+	store.Secrets[path] = entry
 	store.UpdatedAt = now
 	if err := b.saveStore(store); err != nil {
 		return kvVersionMetadata{}, err
@@ -549,6 +578,9 @@ func (b *localBackend) mutateLocalKVVersions(path string, versions []int, undele
 	entry, ok := store.Secrets[path]
 	if !ok {
 		return errKVNotFound
+	}
+	if err := b.verifySecretEntry(path, entry, store, true); err != nil {
+		return err
 	}
 	state := localKVState(entry)
 	if len(versions) == 0 {
@@ -578,7 +610,11 @@ func (b *localBackend) mutateLocalKVVersions(path string, versions []int, undele
 	}
 	entry.KV = &state
 	entry.Metadata.UpdatedAt = now
-	store.Secrets[path] = entry
+	sealed, err := b.sealEntryWithPayload(&store, path, entry)
+	if err != nil {
+		return err
+	}
+	store.Secrets[path] = sealed
 	store.UpdatedAt = now
 	return b.saveStore(store)
 }
@@ -620,6 +656,9 @@ func (b *localBackend) appendLocalKVVersion(existing secretEntry, _ map[string]s
 }
 
 func (b *localBackend) localKVVersion(entry secretEntry, version int) (kvVersionRecord, map[string]string, error) {
+	if isProtectedCAKeyRef(entry.Ref) {
+		return kvVersionRecord{}, nil, errAccessDenied
+	}
 	state := localKVState(entry)
 	if version <= 0 {
 		version = state.Current
@@ -630,14 +669,14 @@ func (b *localBackend) localKVVersion(entry secretEntry, version int) (kvVersion
 		}
 		plaintext, err := b.decrypt(record.Payload)
 		if err != nil {
-			return kvVersionRecord{}, nil, err
+			return kvVersionRecord{}, nil, fmt.Errorf("%w: %v", errIntegrityViolation, err)
 		}
 		return record, kvDataFromPlaintext(plaintext), nil
 	}
 	if version == 1 || (version == 0 && state.Current <= 1) {
 		plaintext, err := b.decrypt(entry.Payload)
 		if err != nil {
-			return kvVersionRecord{}, nil, err
+			return kvVersionRecord{}, nil, fmt.Errorf("%w: %v", errIntegrityViolation, err)
 		}
 		record := kvVersionRecord{Version: 1, CreatedTime: entry.Metadata.CreatedAt, Payload: entry.Payload}
 		return record, kvDataFromPlaintext(plaintext), nil
@@ -840,6 +879,8 @@ func writeKVStoreError(w http.ResponseWriter, err error) {
 		writeKVErrors(w, http.StatusNotFound, "no data found")
 	case errors.Is(err, errKVDeleted):
 		writeKVErrors(w, http.StatusNotFound, "no data for version")
+	case errors.Is(err, errAccessDenied):
+		writeAPIError(w, http.StatusForbidden, "access_denied", "Access denied: vault-internal TLS CA private key is not externally readable.", "policy_denied", "use_tls_ca_endpoints")
 	case errors.Is(err, errLocked):
 		writeAPIError(w, http.StatusServiceUnavailable, "locked", "Secrets Broker local store is locked.", "locked", "unlock_broker")
 	case errors.Is(err, errSourceAuthRequired):
