@@ -26,7 +26,7 @@ const (
 	tlsLocalCertNamespace      = "trust/tls/localcert"
 	tlsRootCAKeyRef            = "trust/tls/localcert/root-ca-key"
 	tlsRootCACertRef           = "trust/tls/localcert/root-ca-cert"
-	tlsPKCS12SecretRef         = "trust/tls/localcert/pkcs12-password"
+	tlsPKCS12SecretRef         = "trust/tls/localcert/pkcs12-password" // #nosec G101 -- this is a vault reference name, never a credential value.
 	tlsLeafCertRef             = "trust/tls/localcert/leaf-cert"
 	tlsLeafKeyRef              = "trust/tls/localcert/leaf-key"
 	tlsRootCommonName          = "Service Lasso Local Vault Root CA"
