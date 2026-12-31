@@ -81,6 +81,7 @@ type localBackend struct {
 	lifecycleMu              sync.Mutex
 	managementMu             sync.Mutex
 	tlsCAMu                  sync.Mutex
+	publisherTrustMu         sync.Mutex
 }
 
 func (b *localBackend) launchLeaseSigningKey(apiToken string) string {

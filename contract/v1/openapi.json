@@ -3065,6 +3065,321 @@
         ],
         "type": "object"
       },
+      "publisherTrustApproveRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_method": {
+            "type": "string"
+          },
+          "approved_by": {
+            "type": "string"
+          },
+          "cert_kind": {
+            "type": "string"
+          },
+          "chain_pem": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "leaf_cert_pem": {
+            "type": "string"
+          },
+          "public_key_base64": {
+            "type": "string"
+          },
+          "public_key_hex": {
+            "type": "string"
+          },
+          "publisher_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/publisherTrustScope"
+          },
+          "service_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher_id"
+        ],
+        "type": "object"
+      },
+      "publisherTrustListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "publishers": {
+            "items": {
+              "$ref": "#/components/schemas/publisherTrustRecord"
+            },
+            "type": "array"
+          },
+          "serviceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "apiVersion",
+          "generatedAt",
+          "outcome",
+          "publishers",
+          "serviceId"
+        ],
+        "type": "object"
+      },
+      "publisherTrustRecord": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_method": {
+            "type": "string"
+          },
+          "approved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "approved_by": {
+            "type": "string"
+          },
+          "cert_kind": {
+            "type": "string"
+          },
+          "chain_pem": {
+            "type": "string"
+          },
+          "days_until_expiry": {
+            "type": "integer"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "eku_oids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiry_status": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "leaf_cert_pem": {
+            "type": "string"
+          },
+          "not_after": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "not_before": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "public_key_base64": {
+            "type": "string"
+          },
+          "public_key_hex": {
+            "type": "string"
+          },
+          "publisher_id": {
+            "type": "string"
+          },
+          "revocation_reason": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "revoked_by": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/publisherTrustScope"
+          },
+          "serial_number": {
+            "type": "string"
+          },
+          "sha256_fingerprint": {
+            "type": "string"
+          },
+          "spki_sha256_fingerprint": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_method",
+          "approved_at",
+          "approved_by",
+          "cert_kind",
+          "publisher_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "publisherTrustRevokeRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "publisher_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "revoked_by": {
+            "type": "string"
+          },
+          "service_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "publisher_id"
+        ],
+        "type": "object"
+      },
+      "publisherTrustScope": {
+        "additionalProperties": true,
+        "properties": {
+          "repos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "publisherTrustVerifyRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "chain_pem": {
+            "type": "string"
+          },
+          "digest_base64": {
+            "type": "string"
+          },
+          "leaf_cert_pem": {
+            "type": "string"
+          },
+          "payload_base64": {
+            "type": "string"
+          },
+          "publisher_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "service_id": {
+            "type": "string"
+          },
+          "signature_base64": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "publisherTrustVerifyResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "cert_kind": {
+            "type": "string"
+          },
+          "days_until_expiry": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiry_status": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "publisher_id": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "sha256_fingerprint": {
+            "type": "string"
+          },
+          "signature_verified": {
+            "type": "boolean"
+          },
+          "spki_sha256_fingerprint": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apiVersion",
+          "cert_kind",
+          "outcome",
+          "publisher_id",
+          "serviceId",
+          "verified"
+        ],
+        "type": "object"
+      },
       "ramFileInput": {
         "additionalProperties": true,
         "properties": {
@@ -9917,6 +10232,280 @@
           "limitationCode": "configured_exporter_only",
           "reasonCode": "implemented_executable",
           "nextAction": "satisfy_runtime_preconditions"
+        }
+      }
+    },
+    "/v1/trust/publishers": {
+      "get": {
+        "operationId": "getv1_trust_publishers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/publisherTrustListResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/publisherTrustListResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "List publisher trust records with live expiry status",
+        "x-capability": {
+          "operationId": "getv1_trust_publishers",
+          "method": "GET",
+          "path": "/v1/trust/publishers",
+          "maturity": "validated",
+          "classification": "read",
+          "authenticationRequired": true,
+          "policyRequired": false,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "publisher_trust_metadata_only",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
+        }
+      }
+    },
+    "/v1/trust/publishers/approve": {
+      "post": {
+        "operationId": "postv1_trust_publishers_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/publisherTrustApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/publisherTrustRecord"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/publisherTrustRecord"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "Approve an X.509 code-signing or Ed25519 publisher trust record",
+        "x-capability": {
+          "operationId": "postv1_trust_publishers_approve",
+          "method": "POST",
+          "path": "/v1/trust/publishers/approve",
+          "maturity": "validated",
+          "classification": "mutation",
+          "authenticationRequired": true,
+          "policyRequired": true,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "x509_code_signing_or_ed25519_publisher_approval",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
+        }
+      }
+    },
+    "/v1/trust/publishers/revoke": {
+      "post": {
+        "operationId": "postv1_trust_publishers_revoke",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/publisherTrustRevokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/publisherTrustRecord"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/publisherTrustRecord"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "Revoke an approved publisher trust record",
+        "x-capability": {
+          "operationId": "postv1_trust_publishers_revoke",
+          "method": "POST",
+          "path": "/v1/trust/publishers/revoke",
+          "maturity": "validated",
+          "classification": "mutation",
+          "authenticationRequired": true,
+          "policyRequired": true,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "publisher_revocation",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
+        }
+      }
+    },
+    "/v1/trust/publishers/verify": {
+      "post": {
+        "operationId": "postv1_trust_publishers_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/publisherTrustVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/publisherTrustVerifyResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/publisherTrustVerifyResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Typed failure response"
+          }
+        },
+        "security": [
+          {
+            "localBearerToken": []
+          },
+          {
+            "localHeaderToken": []
+          }
+        ],
+        "summary": "Verify a publisher certificate chain or signature against approved trust records",
+        "x-capability": {
+          "operationId": "postv1_trust_publishers_verify",
+          "method": "POST",
+          "path": "/v1/trust/publishers/verify",
+          "maturity": "validated",
+          "classification": "read",
+          "authenticationRequired": true,
+          "policyRequired": false,
+          "auditRequired": true,
+          "scope": "broker-local",
+          "providerKinds": [
+            "local-encrypted-store"
+          ],
+          "completionMode": "synchronous",
+          "limitationCode": "publisher_certificate_and_signature_verification",
+          "reasonCode": "implemented_and_validated",
+          "nextAction": "invoke_with_required_controls"
         }
       }
     },

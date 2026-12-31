@@ -13,6 +13,11 @@ Canonical artefacts:
 - `conformance/fixtures/baseline-http.json` — executable baseline HTTP parity cases
 - `conformance/fixtures/contract-states.json` — canonical safe response examples for lifecycle, source, provider, event and failure scenarios
 
+Publisher trust records and X.509 code-signing verification routes
+(`/v1/trust/publishers*`) are documented in
+`docs/publisher-x509-code-signing.md`. They follow the same compatibility rules
+as all other contract major version `1` routes.
+
 The Go request and response DTOs are the implementation source of truth. `cmd/secretsbroker/contract_artifacts_test.go` derives the OpenAPI schemas and canonical state fixtures from those types.
 
 ## Contract identities

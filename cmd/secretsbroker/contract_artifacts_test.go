@@ -121,6 +121,10 @@ func contractRoutes() []contractRoute {
 		managedAction("/v1/management/secrets/policy/apply", "Apply a managed secret policy change"),
 		{Method: http.MethodGet, Path: "/v1/trust/tls/root-ca", Summary: "Read the local vault TLS root CA certificate", Auth: true, Response: tlsRootCAResponse{}},
 		{Method: http.MethodPost, Path: "/v1/trust/tls/issue-leaf", Summary: "Issue a short-lived local TLS leaf certificate", Auth: true, Request: tlsLeafIssueRequest{}, Response: tlsLeafIssueResponse{}},
+		{Method: http.MethodGet, Path: "/v1/trust/publishers", Summary: "List publisher trust records with live expiry status", Auth: true, Response: publisherTrustListResponse{}},
+		{Method: http.MethodPost, Path: "/v1/trust/publishers/approve", Summary: "Approve an X.509 code-signing or Ed25519 publisher trust record", Auth: true, Request: publisherTrustApproveRequest{}, Response: publisherTrustRecord{}},
+		{Method: http.MethodPost, Path: "/v1/trust/publishers/verify", Summary: "Verify a publisher certificate chain or signature against approved trust records", Auth: true, Request: publisherTrustVerifyRequest{}, Response: publisherTrustVerifyResponse{}},
+		{Method: http.MethodPost, Path: "/v1/trust/publishers/revoke", Summary: "Revoke an approved publisher trust record", Auth: true, Request: publisherTrustRevokeRequest{}, Response: publisherTrustRecord{}},
 	}
 }
 

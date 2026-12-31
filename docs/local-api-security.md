@@ -9,6 +9,11 @@ Secret-bearing APIs must not be broad plaintext dump surfaces.
 
 This slice establishes the first local access boundary for the loopback HTTP development transport while documenting the intended Vault-like local IPC/session model.
 
+Publisher trust routes authenticate with the same local API token and are
+described in `docs/publisher-x509-code-signing.md`. They validate X.509
+code-signing certificates/chains fail closed and keep audit records free of
+certificate, key, signature, and payload material.
+
 ## Current implemented model
 
 Secret-bearing endpoints require a local API token:
@@ -17,6 +22,10 @@ Secret-bearing endpoints require a local API token:
 - `POST /v1/writeback`
 - `POST /v1/resolve`
 - `POST /v1/management/lockouts/clear`
+- `GET /v1/trust/publishers`
+- `POST /v1/trust/publishers/approve`
+- `POST /v1/trust/publishers/verify`
+- `POST /v1/trust/publishers/revoke`
 
 Safe bootstrap/status endpoints remain unauthenticated:
 
