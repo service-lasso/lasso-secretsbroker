@@ -191,6 +191,10 @@ func defaultOperationManifest() []OperationCapability {
 		manifestOperation(http.MethodPost, "/v1/management/secrets/policy/apply", OperationMaturityPlanned, OperationClassificationMutation, true, true, true, OperationScopeMixed, providers, "policy_binding_not_persisted"),
 		manifestOperation(http.MethodGet, "/v1/trust/tls/root-ca", OperationMaturityValidated, OperationClassificationRead, true, false, true, OperationScopeBrokerLocal, local, "root_ca_certificate_only"),
 		manifestOperation(http.MethodPost, "/v1/trust/tls/issue-leaf", OperationMaturityValidated, OperationClassificationMutation, true, true, true, OperationScopeBrokerLocal, local, "local_leaf_issuance_and_pkcs12"),
+		manifestOperation(http.MethodGet, "/v1/trust/publishers", OperationMaturityValidated, OperationClassificationRead, true, false, true, OperationScopeBrokerLocal, local, "publisher_trust_metadata_only"),
+		manifestOperation(http.MethodPost, "/v1/trust/publishers/approve", OperationMaturityValidated, OperationClassificationMutation, true, true, true, OperationScopeBrokerLocal, local, "x509_code_signing_or_ed25519_publisher_approval"),
+		manifestOperation(http.MethodPost, "/v1/trust/publishers/verify", OperationMaturityValidated, OperationClassificationRead, true, false, true, OperationScopeBrokerLocal, local, "publisher_certificate_and_signature_verification"),
+		manifestOperation(http.MethodPost, "/v1/trust/publishers/revoke", OperationMaturityValidated, OperationClassificationMutation, true, true, true, OperationScopeBrokerLocal, local, "publisher_revocation"),
 	}
 }
 

@@ -59,6 +59,10 @@
           "POST /v1/management/lockouts/clear",
           "GET /v1/trust/tls/root-ca",
           "POST /v1/trust/tls/issue-leaf",
+          "GET /v1/trust/publishers",
+          "POST /v1/trust/publishers/approve",
+          "POST /v1/trust/publishers/verify",
+          "POST /v1/trust/publishers/revoke",
           "POST /v1/providers/config/validate|apply",
           "POST /v1/providers/migration/dry-run|apply",
           "GET /v1/management/secrets",
@@ -1431,6 +1435,78 @@
             "limitationCode": "local_leaf_issuance_and_pkcs12",
             "reasonCode": "implemented_and_validated",
             "nextAction": "invoke_with_required_controls"
+          },
+          {
+            "operationId": "getv1_trust_publishers",
+            "method": "GET",
+            "path": "/v1/trust/publishers",
+            "maturity": "validated",
+            "classification": "read",
+            "authenticationRequired": true,
+            "policyRequired": false,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "publisher_trust_metadata_only",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
+          },
+          {
+            "operationId": "postv1_trust_publishers_approve",
+            "method": "POST",
+            "path": "/v1/trust/publishers/approve",
+            "maturity": "validated",
+            "classification": "mutation",
+            "authenticationRequired": true,
+            "policyRequired": true,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "x509_code_signing_or_ed25519_publisher_approval",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
+          },
+          {
+            "operationId": "postv1_trust_publishers_verify",
+            "method": "POST",
+            "path": "/v1/trust/publishers/verify",
+            "maturity": "validated",
+            "classification": "read",
+            "authenticationRequired": true,
+            "policyRequired": false,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "publisher_certificate_and_signature_verification",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
+          },
+          {
+            "operationId": "postv1_trust_publishers_revoke",
+            "method": "POST",
+            "path": "/v1/trust/publishers/revoke",
+            "maturity": "validated",
+            "classification": "mutation",
+            "authenticationRequired": true,
+            "policyRequired": true,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "publisher_revocation",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
           }
         ],
         "features": [
@@ -1494,6 +1570,8 @@
           "vault-local-tls-root-ca",
           "vault-local-tls-leaf-issuance",
           "vault-local-tls-pkcs12",
+          "publisher-trust-store",
+          "x509-publisher-code-signing",
           "local-store-aad-revision-integrity"
         ],
         "futureFeatures": [
