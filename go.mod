@@ -1,6 +1,6 @@
 module github.com/service-lasso/lasso-secretsbroker
 
-go 1.26.10
+go 1.26.12
 
 require (
 	filippo.io/age v1.3.2
