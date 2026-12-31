@@ -74,7 +74,7 @@ jobs:
             previous_archive_name: secretsbroker-linux.tar.gz
             previous_binary_name: secretsbroker
             previous_archive_sha256: b7365a34bce2b6ff392c44ba3df8e505e5b6f4642f242b0175d8d2e60e663754
-          - os: macos-14
+          - os: macos-15
             platform: darwin
             artifact: dist/secretsbroker-darwin.tar.gz
             sbom: dist/secretsbroker-darwin.cdx.json
@@ -330,7 +330,7 @@ jobs:
           - os: macos-15-intel
             arch: amd64
             machine: x86_64
-          - os: macos-14
+          - os: macos-15
             arch: arm64
             machine: arm64
     runs-on: ${{ matrix.os }}

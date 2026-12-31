@@ -41,7 +41,7 @@ jobs:
             previous_binary_name: secretsbroker
             previous_archive_sha256: b7365a34bce2b6ff392c44ba3df8e505e5b6f4642f242b0175d8d2e60e663754
             candidate_archive: secretsbroker-linux.tar.gz
-          - os: macos-14
+          - os: macos-15
             platform: darwin
             archive_name: service-lasso-harness-darwin-arm64.tar.gz
             extracted_dir: service-lasso-harness-darwin-arm64
