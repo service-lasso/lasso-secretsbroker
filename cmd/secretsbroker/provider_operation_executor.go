@@ -259,11 +259,15 @@ func (b *localBackend) localMigrationSourceValue(store localStoreFile, sourcePro
 	if sourceProviderID != "local" && sourceProviderID != "local-encrypted-store" {
 		return "", "unsupported"
 	}
+	if isProtectedCAKeyRef(ref) {
+		_ = b.audit("provider_migration_source", ref, "access_denied", "", "")
+		return "", "policy_denied"
+	}
 	entry, ok := store.Secrets[ref]
 	if !ok {
 		return "", "missing_ref"
 	}
-	value, err := b.decrypt(entry.Payload)
+	value, err := b.decryptEntry(ref, entry, store)
 	if err != nil {
 		return "", "degraded"
 	}

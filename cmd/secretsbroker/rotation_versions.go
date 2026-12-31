@@ -175,7 +175,7 @@ func (b *localBackend) stageRotationVersion(req rotationVersionRequest) (rotatio
 	if err := b.requireRotationMutationAudit("rotation_stage", req); err != nil {
 		return rotationAuditUnavailableResponse(res, ref, current, ledger), err
 	}
-	payload, err := b.encrypt(req.Value)
+	payload, err := encryptWithMasterKeyAAD(b.masterKey, req.Value, secretAADForRef(ref))
 	if err != nil {
 		res.Outcome = "degraded"
 		res.NextAction = "retry_or_inspect_source"
@@ -273,7 +273,14 @@ func (b *localBackend) activateRotationVersion(req rotationVersionRequest) (rota
 	staged.Metadata.SourceID = firstNonEmpty(staged.Metadata.SourceID, "rotation:active:"+firstNonEmpty(req.ServiceID, ownerFromRef(ref)))
 	staged.Metadata.UpdatedAt = now
 	staged.ActivatedAt = now
-	store.Secrets[ref] = secretEntry{Ref: ref, Metadata: staged.Metadata, Payload: staged.Payload}
+	sealed, err := b.sealEntryWithPayload(&store, ref, secretEntry{Ref: ref, Metadata: staged.Metadata, Payload: staged.Payload})
+	if err != nil {
+		res.Outcome = "degraded"
+		res.NextAction = "heal_store_integrity"
+		_ = b.audit("rotation_activate", ref, res.Outcome, req.ServiceID, req.RequestID)
+		return res, errBackendDegraded
+	}
+	store.Secrets[ref] = sealed
 	ledger.Retained[previous.VersionID] = previous
 	delete(ledger.Staged, versionID)
 	ledger.PreviousVersionID = previous.VersionID
@@ -358,7 +365,14 @@ func (b *localBackend) rollbackRotationVersion(req rotationVersionRequest) (rota
 	}
 	previous.Metadata.UpdatedAt = now
 	previous.ActivatedAt = now
-	store.Secrets[ref] = secretEntry{Ref: ref, Metadata: previous.Metadata, Payload: previous.Payload}
+	sealed, err := b.sealEntryWithPayload(&store, ref, secretEntry{Ref: ref, Metadata: previous.Metadata, Payload: previous.Payload})
+	if err != nil {
+		res.Outcome = "degraded"
+		res.NextAction = "heal_store_integrity"
+		_ = b.audit("rotation_rollback", ref, res.Outcome, req.ServiceID, req.RequestID)
+		return res, errBackendDegraded
+	}
+	store.Secrets[ref] = sealed
 	delete(ledger.Retained, versionID)
 	ledger.Retained[retainedCurrent.VersionID] = retainedCurrent
 	ledger.ActiveVersionID = previous.VersionID
@@ -496,6 +510,9 @@ func (b *localBackend) loadRotationTarget(ref string) (localStoreFile, secretEnt
 	current, ok := store.Secrets[ref]
 	if !ok {
 		return store, secretEntry{}, rotationLedger{}, errMissingRef
+	}
+	if err := b.verifySecretEntry(ref, current, store, true); err != nil {
+		return store, secretEntry{}, rotationLedger{}, err
 	}
 	if strings.TrimSpace(current.Metadata.Version) == "" {
 		current.Metadata.Version = current.Metadata.UpdatedAt.Format(time.RFC3339Nano)

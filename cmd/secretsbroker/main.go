@@ -271,6 +271,8 @@ func defaultCapabilities() CapabilitiesResponse {
 			"POST /v1/management/lifecycle/restore/dry-run|apply",
 			"POST /v1/management/lifecycle/key/rotate",
 			"POST /v1/management/lockouts/clear",
+			"GET /v1/trust/tls/root-ca",
+			"POST /v1/trust/tls/issue-leaf",
 			"POST /v1/providers/config/validate|apply",
 			"POST /v1/providers/migration/dry-run|apply",
 			"GET /v1/management/secrets",
@@ -350,6 +352,10 @@ func defaultCapabilities() CapabilitiesResponse {
 			"windows-named-pipe-identity-checks",
 			"windows-named-pipe-service-account-policy",
 			"launcher-issued-transport-bound-leases",
+			"vault-local-tls-root-ca",
+			"vault-local-tls-leaf-issuance",
+			"vault-local-tls-pkcs12",
+			"local-store-aad-revision-integrity",
 		},
 		FutureFeatures: []string{
 			"external-backend-write-back",
@@ -565,6 +571,7 @@ func newHandler(state runtimeState, backend *localBackend, security localAPISecu
 		registerTelemetryHandlers(mux, backend)
 		registerEventsHandlers(mux, backend)
 		registerLockoutManagementHandlers(mux, backend, security)
+		registerTLSCAHandlers(mux, backend, security)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()

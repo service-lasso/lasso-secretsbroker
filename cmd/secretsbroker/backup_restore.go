@@ -263,6 +263,10 @@ func (b *localBackend) rotateMasterKeyAndSave(newMasterKey string, receipt *life
 		return keyRotateResponse{}, errBackendDegraded
 	}
 	oldKeyID := masterKeyID(b.masterKey)
+	if err := b.verifyStoreEntries(&store); err != nil {
+		_ = b.audit("key_rotate", "", "degraded", "", "")
+		return keyRotateResponse{}, errInvalidBackupKey
+	}
 	// Stage every surviving payload under the new key without changing the live
 	// key. This includes KV history and staged/retained rotation versions.
 	if err := visitStorePayloads(&store, func(payload secretPayload) (secretPayload, error) {
@@ -270,11 +274,12 @@ func (b *localBackend) rotateMasterKeyAndSave(newMasterKey string, receipt *life
 		if err != nil {
 			return secretPayload{}, errInvalidBackupKey
 		}
-		return encryptWithMasterKey(newMasterKey, value)
+		return encryptWithMasterKeyAAD(newMasterKey, value, payload.AAD)
 	}); err != nil {
 		_ = b.audit("key_rotate", "", "degraded", "", "")
 		return keyRotateResponse{}, err
 	}
+	resignStoreEntries(newMasterKey, &store)
 	for ref, entry := range store.Secrets {
 		entry.Metadata.UpdatedAt = b.now()
 		store.Secrets[ref] = entry
@@ -305,10 +310,34 @@ func (b *localBackend) rotateMasterKeyAndSave(newMasterKey string, receipt *life
 }
 
 func (b *localBackend) verifyStoreDecryptable(store localStoreFile) error {
+	if err := b.verifyStoreEntries(&store); err != nil {
+		return err
+	}
 	return visitStorePayloads(&store, func(payload secretPayload) (secretPayload, error) {
 		_, err := b.decrypt(payload)
 		return payload, err
 	})
+}
+
+func resignStoreEntries(masterKey string, store *localStoreFile) {
+	if store == nil {
+		return
+	}
+	resign := func(ref string, entry *secretEntry) {
+		if entry.Payload.AAD == "" && entry.Integrity == "" && entry.Revision == 0 {
+			return
+		}
+		entry.Ref = strings.Trim(strings.TrimSpace(ref), "/")
+		entry.Integrity = integrityTagFor(masterKey, entry.Ref, *entry)
+	}
+	for ref, entry := range store.Secrets {
+		resign(ref, &entry)
+		store.Secrets[ref] = entry
+	}
+	for ref, tombstone := range store.Tombstones {
+		resign(ref, &tombstone.Entry)
+		store.Tombstones[ref] = tombstone
+	}
 }
 
 func visitStorePayloads(store *localStoreFile, visit func(secretPayload) (secretPayload, error)) error {

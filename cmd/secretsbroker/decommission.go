@@ -208,6 +208,9 @@ func (b *localBackend) decommissionApply(req decommissionRequest) (decommissionR
 	if !ok {
 		return fail("missing_ref", "check_ref_or_tombstone", errMissingRef)
 	}
+	if err := b.verifySecretEntry(plan.Ref, entry, store, true); err != nil {
+		return fail("degraded", "inspect_local_store_integrity", errBackendDegraded)
+	}
 	if entry.Metadata.Version != plan.ExpectedVersion {
 		return fail("stale_plan", "run_fresh_decommission_dry_run", errDecommissionStalePlan)
 	}
@@ -270,7 +273,11 @@ func (b *localBackend) decommissionRestore(req decommissionRequest) (decommissio
 		return decommissionAuditUnavailable(res), err
 	}
 	now := b.now()
-	store.Secrets[tombstone.Ref] = tombstone.Entry
+	restoredEntry, err := b.sealEntryWithPayload(&store, tombstone.Ref, tombstone.Entry)
+	if err != nil {
+		return fail("degraded", "inspect_local_store_integrity", errBackendDegraded)
+	}
+	store.Secrets[tombstone.Ref] = restoredEntry
 	tombstone.State = "restored"
 	tombstone.RestoreOperationID = operationID
 	tombstone.RestoredAt = now

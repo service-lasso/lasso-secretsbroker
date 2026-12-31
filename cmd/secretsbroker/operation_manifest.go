@@ -189,6 +189,8 @@ func defaultOperationManifest() []OperationCapability {
 		manifestOperation(http.MethodPost, "/v1/management/secrets/sync/dry-run", OperationMaturityDryRun, OperationClassificationMutation, true, true, true, OperationScopeMixed, providers, "no_sync_apply_route"),
 		manifestOperation(http.MethodPost, "/v1/management/secrets/policy/preview", OperationMaturityDryRun, OperationClassificationMutation, true, true, true, OperationScopeMixed, providers, "no_policy_mutation"),
 		manifestOperation(http.MethodPost, "/v1/management/secrets/policy/apply", OperationMaturityPlanned, OperationClassificationMutation, true, true, true, OperationScopeMixed, providers, "policy_binding_not_persisted"),
+		manifestOperation(http.MethodGet, "/v1/trust/tls/root-ca", OperationMaturityValidated, OperationClassificationRead, true, false, true, OperationScopeBrokerLocal, local, "root_ca_certificate_only"),
+		manifestOperation(http.MethodPost, "/v1/trust/tls/issue-leaf", OperationMaturityValidated, OperationClassificationMutation, true, true, true, OperationScopeBrokerLocal, local, "local_leaf_issuance_and_pkcs12"),
 	}
 }
 

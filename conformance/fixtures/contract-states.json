@@ -57,6 +57,8 @@
           "POST /v1/management/lifecycle/restore/dry-run|apply",
           "POST /v1/management/lifecycle/key/rotate",
           "POST /v1/management/lockouts/clear",
+          "GET /v1/trust/tls/root-ca",
+          "POST /v1/trust/tls/issue-leaf",
           "POST /v1/providers/config/validate|apply",
           "POST /v1/providers/migration/dry-run|apply",
           "GET /v1/management/secrets",
@@ -1393,6 +1395,42 @@
             "limitationCode": "policy_binding_not_persisted",
             "reasonCode": "planning_only_not_executable",
             "nextAction": "do_not_enable_apply"
+          },
+          {
+            "operationId": "getv1_trust_tls_root_ca",
+            "method": "GET",
+            "path": "/v1/trust/tls/root-ca",
+            "maturity": "validated",
+            "classification": "read",
+            "authenticationRequired": true,
+            "policyRequired": false,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "root_ca_certificate_only",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
+          },
+          {
+            "operationId": "postv1_trust_tls_issue_leaf",
+            "method": "POST",
+            "path": "/v1/trust/tls/issue-leaf",
+            "maturity": "validated",
+            "classification": "mutation",
+            "authenticationRequired": true,
+            "policyRequired": true,
+            "auditRequired": true,
+            "scope": "broker-local",
+            "providerKinds": [
+              "local-encrypted-store"
+            ],
+            "completionMode": "synchronous",
+            "limitationCode": "local_leaf_issuance_and_pkcs12",
+            "reasonCode": "implemented_and_validated",
+            "nextAction": "invoke_with_required_controls"
           }
         ],
         "features": [
@@ -1452,7 +1490,11 @@
           "unix-socket-peer-credential-checks",
           "windows-named-pipe-identity-checks",
           "windows-named-pipe-service-account-policy",
-          "launcher-issued-transport-bound-leases"
+          "launcher-issued-transport-bound-leases",
+          "vault-local-tls-root-ca",
+          "vault-local-tls-leaf-issuance",
+          "vault-local-tls-pkcs12",
+          "local-store-aad-revision-integrity"
         ],
         "futureFeatures": [
           "external-backend-write-back"

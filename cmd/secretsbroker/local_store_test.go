@@ -510,3 +510,207 @@ func testBackend(t *testing.T) *localBackend {
 	backend.now = func() time.Time { return fixed }
 	return backend
 }
+
+func TestLegacyV1EntryWithoutAADReadsCleanlyAndUpgradesOnWrite(t *testing.T) {
+	backend := testBackend(t)
+	ref := "legacy/service/value"
+	legacyPayload, err := encryptWithMasterKey(backend.masterKey, "legacy-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacyPayload.AAD != "" {
+		t.Fatalf("legacy fixture unexpectedly carries AAD: %#v", legacyPayload)
+	}
+	store, err := backend.loadStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Version = 1
+	store.Secrets[ref] = secretEntry{Ref: ref, Metadata: SecretMetadata{SourceID: "legacy", Version: "v1", CreatedAt: backend.now(), UpdatedAt: backend.now()}, Payload: legacyPayload}
+	store.Revisions = nil
+	if err := backend.saveStore(store); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved := backend.resolve(resolveRequest{Refs: []string{ref}})
+	if len(resolved.Results) != 1 || resolved.Results[0].Outcome != "ready" || resolved.Results[0].Value != "legacy-secret" {
+		t.Fatalf("legacy resolve = %#v", resolved.Results)
+	}
+
+	if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "upgraded-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := backend.loadStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := reloaded.Secrets[ref]
+	if entry.Revision != 1 || entry.Integrity == "" || entry.Payload.AAD != secretAADForRef(ref) {
+		t.Fatalf("upgraded entry missing v2 integrity metadata: %#v", entry)
+	}
+	if reloaded.Revisions[ref] != 1 {
+		t.Fatalf("revision state = %d, want 1", reloaded.Revisions[ref])
+	}
+	resolved = backend.resolve(resolveRequest{Refs: []string{ref}})
+	if resolved.Results[0].Outcome != "ready" || resolved.Results[0].Value != "upgraded-secret" {
+		t.Fatalf("upgraded resolve = %#v", resolved.Results[0])
+	}
+}
+
+func TestLocalStoreRejectsSwappedCiphertextBetweenReferences(t *testing.T) {
+	backend := testBackend(t)
+	refA := "services/a/TOKEN"
+	refB := "services/b/TOKEN"
+	if _, err := backend.writeSecret(writeSecretRequest{Ref: refA, Value: "alpha-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.writeSecret(writeSecretRequest{Ref: refB, Value: "beta-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := backend.loadStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entryA := store.Secrets[refA]
+	entryB := store.Secrets[refB]
+	entryA.Payload, entryB.Payload = entryB.Payload, entryA.Payload
+	store.Secrets[refA] = entryA
+	store.Secrets[refB] = entryB
+	if err := backend.saveStore(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.verifyStoreDecryptable(store); !errors.Is(err, errIntegrityViolation) {
+		t.Fatalf("swapped payload verify err = %v, want integrity violation", err)
+	}
+	resolved := backend.resolve(resolveRequest{Refs: []string{refA, refB}})
+	for _, result := range resolved.Results {
+		if result.Outcome != "degraded" || result.Value != "" {
+			t.Fatalf("swapped resolve result = %#v", result)
+		}
+	}
+	if _, err := backend.writeSecret(writeSecretRequest{Ref: refA, Value: "replacement"}); !errors.Is(err, errIntegrityViolation) {
+		t.Fatalf("write over swapped entry err = %v, want integrity violation", err)
+	}
+}
+
+func TestLocalStoreDetectsRollbackAndTampering(t *testing.T) {
+	t.Run("rollback to older entry revision", func(t *testing.T) {
+		backend := testBackend(t)
+		ref := "services/rollback/TOKEN"
+		if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "v1"}); err != nil {
+			t.Fatal(err)
+		}
+		first, err := backend.loadStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldEntry := first.Secrets[ref]
+		if oldEntry.Revision != 1 {
+			t.Fatalf("first revision = %d", oldEntry.Revision)
+		}
+		if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "v2"}); err != nil {
+			t.Fatal(err)
+		}
+		current, err := backend.loadStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Secrets[ref].Revision != 2 || current.Revisions[ref] != 2 {
+			t.Fatalf("second revision state = %#v", current.Secrets[ref])
+		}
+		current.Secrets[ref] = oldEntry
+		if err := backend.saveStore(current); err != nil {
+			t.Fatal(err)
+		}
+		if err := backend.verifyStoreDecryptable(current); !errors.Is(err, errRollbackDetected) {
+			t.Fatalf("rollback verify err = %v, want rollback detected", err)
+		}
+		resolved := backend.resolve(resolveRequest{Refs: []string{ref}})
+		if resolved.Results[0].Outcome != "degraded" || resolved.Results[0].Value != "" {
+			t.Fatalf("rollback resolve = %#v", resolved.Results[0])
+		}
+		if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "v3"}); !errors.Is(err, errRollbackDetected) {
+			t.Fatalf("write over rolled back entry err = %v, want rollback detected", err)
+		}
+	})
+
+	for _, tamper := range []string{"revision", "integrity", "ciphertext", "metadata-version"} {
+		t.Run("tamper "+tamper, func(t *testing.T) {
+			backend := testBackend(t)
+			ref := "services/tamper/TOKEN"
+			if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "original"}); err != nil {
+				t.Fatal(err)
+			}
+			store, err := backend.loadStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := store.Secrets[ref]
+			switch tamper {
+			case "revision":
+				entry.Revision++
+			case "integrity":
+				entry.Integrity = "hmac-sha256:invalid"
+			case "ciphertext":
+				entry.Payload.Ciphertext = base64.StdEncoding.EncodeToString([]byte("tampered"))
+			case "metadata-version":
+				entry.Metadata.Version = "tampered"
+			}
+			store.Secrets[ref] = entry
+			if err := backend.saveStore(store); err != nil {
+				t.Fatal(err)
+			}
+			if err := backend.verifyStoreDecryptable(store); !errors.Is(err, errIntegrityViolation) {
+				t.Fatalf("tamper %s verify err = %v, want integrity violation", tamper, err)
+			}
+			if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "replacement"}); !errors.Is(err, errIntegrityViolation) {
+				t.Fatalf("tamper %s write err = %v, want integrity violation", tamper, err)
+			}
+		})
+	}
+}
+
+func TestProtectedCAKeyRefIsDeniedAcrossExternalReadPaths(t *testing.T) {
+	backend := testBackend(t)
+	for _, ref := range []string{tlsRootCAKeyRef, "trust/tls/other/root-ca-key"} {
+		if _, err := backend.writeSecret(writeSecretRequest{Ref: ref, Value: "vault-internal-ca-key-material"}); err != nil {
+			t.Fatal(err)
+		}
+		resolved := backend.resolve(resolveRequest{RequestID: "req-protected", ServiceID: "attacker", Refs: []string{ref}})
+		if len(resolved.Results) != 1 || resolved.Results[0].Outcome != "policy_denied" || resolved.Results[0].Value != "" || resolved.Results[0].ReasonCode != "access_denied" {
+			t.Fatalf("protected resolve %q = %#v", ref, resolved.Results)
+		}
+	}
+	revealed, err := backend.revealManagedSecret(managedSecretActionRequest{RequestID: "req-protected-reveal", ServiceID: "@operator", Ref: tlsRootCAKeyRef, Reason: "test", Confirm: true})
+	if !errors.Is(err, errAccessDenied) || revealed.Value != "" || revealed.Outcome != "policy_denied" {
+		t.Fatalf("protected reveal = %#v err=%v", revealed, err)
+	}
+	if _, err := backend.readLocalKVData(tlsRootCAKeyRef, 0); !errors.Is(err, errAccessDenied) {
+		t.Fatalf("protected kv read err = %v", err)
+	}
+	listed, err := backend.listManagedSecrets("", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range listed.Results {
+		if isProtectedCAKeyRef(record.Ref) {
+			t.Fatalf("protected key ref leaked in metadata list: %#v", record)
+		}
+	}
+	searched, err := backend.listManagedSecrets("vault-internal-ca-key-material", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range searched.Results {
+		if isProtectedCAKeyRef(record.Ref) {
+			t.Fatalf("protected key ref leaked in value search: %#v", record)
+		}
+	}
+	auditBytes, err := os.ReadFile(backend.auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(auditBytes), "access_denied") || !strings.Contains(string(auditBytes), "root-ca-key") || strings.Contains(string(auditBytes), "vault-internal-ca-key-material") {
+		t.Fatalf("protected access audit = %s", string(auditBytes))
+	}
+}

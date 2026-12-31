@@ -177,14 +177,14 @@ func (b *localBackend) managedCreateApply(req managedCreateRequest) (managedCrea
 			return b.managedCreateFailureWithoutAudit(res, "degraded", "retry_after_secure_random_source_recovers", errBackendDegraded)
 		}
 	}
-	payload, err := b.encrypt(value)
+	now := b.now()
+	metadata := SecretMetadata{SourceID: "management:create:" + plan.GenerationMode, Version: now.Format(time.RFC3339Nano), CreatedAt: now, UpdatedAt: now}
+	entry, err := b.sealNewEntry(&store, plan.Ref, metadata, value)
 	value = ""
 	if err != nil {
 		return b.managedCreateFailureWithoutAudit(res, "degraded", "inspect_encryption_state", errBackendDegraded)
 	}
-	now := b.now()
-	metadata := SecretMetadata{SourceID: "management:create:" + plan.GenerationMode, Version: now.Format(time.RFC3339Nano), CreatedAt: now, UpdatedAt: now}
-	store.Secrets[plan.Ref] = secretEntry{Ref: plan.Ref, Metadata: metadata, Payload: payload}
+	store.Secrets[plan.Ref] = entry
 	store.ManagementOps[plan.OperationID] = managedCreateReceipt{Kind: "create", OperationID: plan.OperationID, Ref: plan.Ref, GenerationMode: plan.GenerationMode, Version: metadata.Version, AppliedAt: now}
 	store.UpdatedAt = now
 	if err := b.saveStore(store); err != nil {

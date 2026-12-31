@@ -400,11 +400,11 @@ func (b *localBackend) validateStoreForKey() (string, int, error) {
 	if store.KeyVersion != "" && store.KeyVersion != masterKeyVersion {
 		return "locked", len(store.Secrets), errInvalidBackupKey
 	}
-	for _, entry := range store.Secrets {
+	for ref, entry := range store.Secrets {
 		if entry.Payload.KeyID != "" && entry.Payload.KeyID != masterKeyID(b.masterKey) {
 			return "locked", len(store.Secrets), errInvalidBackupKey
 		}
-		if _, err := b.decrypt(entry.Payload); err != nil {
+		if _, err := b.decryptEntryInternal(ref, entry, store); err != nil {
 			return "degraded", len(store.Secrets), errBackendDegraded
 		}
 	}
